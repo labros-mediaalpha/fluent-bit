@@ -54,6 +54,7 @@ static inline int process_pack(struct tcp_conn *conn,
     char   *source_address;
 
     ctx = conn->ctx;
+    ret = FLB_EVENT_ENCODER_SUCCESS;
 
     flb_log_event_encoder_reset(ctx->log_encoder);
 
