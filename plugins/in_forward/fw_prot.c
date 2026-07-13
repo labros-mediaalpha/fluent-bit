@@ -986,9 +986,9 @@ static int fw_process_forward_mode_entry(
     }
 
     if (result == FLB_EVENT_ENCODER_SUCCESS) {
-        fw_ingest_logs(conn->ctx, tag, tag_len,
-                       conn->ctx->log_encoder->output_buffer,
-                       conn->ctx->log_encoder->output_length);
+        result = fw_ingest_logs(conn->ctx, tag, tag_len,
+                                conn->ctx->log_encoder->output_buffer,
+                                conn->ctx->log_encoder->output_length);
     }
 
     flb_log_event_encoder_reset(conn->ctx->log_encoder);
@@ -1057,16 +1057,21 @@ static int fw_process_message_mode_entry(
     }
 
     if (result == FLB_EVENT_ENCODER_SUCCESS) {
-        fw_ingest_logs(conn->ctx, tag, tag_len,
-                       conn->ctx->log_encoder->output_buffer,
-                       conn->ctx->log_encoder->output_length);
+        result = fw_ingest_logs(conn->ctx, tag, tag_len,
+                                conn->ctx->log_encoder->output_buffer,
+                                conn->ctx->log_encoder->output_length);
     }
 
     flb_log_event_encoder_reset(conn->ctx->log_encoder);
 
-    if (chunk_id != -1) {
+    if (result == FLB_EVENT_ENCODER_SUCCESS && chunk_id != -1) {
         chunk = options.via.map.ptr[chunk_id].val;
         send_ack(in, conn, chunk);
+    }
+
+    if (result != FLB_EVENT_ENCODER_SUCCESS) {
+        flb_plg_warn(conn->ctx->ins, "could not ingest Forward message: %d", result);
+        return -1;
     }
 
     return 0;
@@ -1487,7 +1492,7 @@ int fw_prot_process(struct flb_input_instance *ins, struct fw_conn *conn)
                             chunk_id);
                 }
 
-                if (chunk_id != -1) {
+                if (ret == 0 && chunk_id != -1) {
                     msgpack_object options;
                     msgpack_object chunk;
 
@@ -1495,6 +1500,10 @@ int fw_prot_process(struct flb_input_instance *ins, struct fw_conn *conn)
                     chunk = options.via.map.ptr[chunk_id].val;
 
                     send_ack(conn->in, conn, chunk);
+                }
+
+                if (ret != 0) {
+                    goto cleanup_msgpack;
                 }
             }
             else if (entry.type == MSGPACK_OBJECT_POSITIVE_INTEGER ||
@@ -1541,11 +1550,14 @@ int fw_prot_process(struct flb_input_instance *ins, struct fw_conn *conn)
                 }
 
                 /* Process map */
-                fw_process_message_mode_entry(
+                ret = fw_process_message_mode_entry(
                     conn->in, conn,
                     out_tag, flb_sds_len(out_tag),
                     &root, &entry, &map, chunk_id,
                     metadata_id);
+                if (ret != 0) {
+                    goto cleanup_msgpack;
+                }
             }
             else if (entry.type == MSGPACK_OBJECT_STR ||
                      entry.type == MSGPACK_OBJECT_BIN) {

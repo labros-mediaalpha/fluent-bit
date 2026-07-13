@@ -386,7 +386,6 @@ static int in_fw_worker_init(struct flb_downstream_worker *worker,
     ctx->net_setup.share_port = FLB_TRUE;
     mk_list_init(&ctx->connections);
     mk_list_init(&ctx->users);
-    pthread_mutex_init(&ctx->conn_mutex, NULL);
 
     ret = setup_users(ctx, parent_ctx->ins);
     if (ret == -1) {
