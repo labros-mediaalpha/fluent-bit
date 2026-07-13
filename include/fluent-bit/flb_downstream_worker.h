@@ -79,4 +79,8 @@ void flb_downstream_worker_runtime_foreach(struct flb_downstream_worker_runtime 
                                            flb_downstream_worker_foreach_cb callback,
                                            void *data);
 
+void *flb_downstream_worker_runtime_worker_context_get(
+    struct flb_downstream_worker_runtime *runtime,
+    int worker_id);
+
 #endif

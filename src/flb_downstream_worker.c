@@ -221,3 +221,14 @@ void flb_downstream_worker_runtime_foreach(struct flb_downstream_worker_runtime 
         }
     }
 }
+
+void *flb_downstream_worker_runtime_worker_context_get(
+    struct flb_downstream_worker_runtime *runtime,
+    int worker_id)
+{
+    if (runtime == NULL || worker_id < 0 || worker_id >= runtime->worker_count) {
+        return NULL;
+    }
+
+    return runtime->workers[worker_id].context;
+}
