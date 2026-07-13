@@ -47,15 +47,19 @@ typedef void (*flb_downstream_worker_foreach_cb)(struct flb_downstream_worker *w
                                                  void *data);
 
 struct flb_downstream_worker {
+    /* Runtime-owned fields. Callbacks may read them but must not modify them. */
     struct flb_downstream_worker_runtime *runtime;
     struct mk_event_loop *event_loop;
     struct mk_event control_event;
     flb_pipefd_t control_channel[2];
+
+    /* Callback context and immutable worker identity. */
     void *context;
     void *parent;
     int worker_id;
     int worker_count;
 
+    /* Runtime synchronization and control state. Do not access directly. */
     pthread_t thread;
     pthread_mutex_t mutex;
     pthread_cond_t condition;

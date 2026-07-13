@@ -36,11 +36,24 @@ struct flb_downstream_worker_runtime {
     flb_downstream_worker_maintenance_cb cb_maintenance;
 };
 
-static void downstream_worker_context_reset(struct flb_downstream_worker *worker)
+static int downstream_worker_context_reset(struct flb_downstream_worker *worker)
 {
+    int ret;
+
     memset(worker, 0, sizeof(struct flb_downstream_worker));
-    pthread_mutex_init(&worker->mutex, NULL);
-    pthread_cond_init(&worker->condition, NULL);
+
+    ret = pthread_mutex_init(&worker->mutex, NULL);
+    if (ret != 0) {
+        return -1;
+    }
+
+    ret = pthread_cond_init(&worker->condition, NULL);
+    if (ret != 0) {
+        pthread_mutex_destroy(&worker->mutex);
+        return -1;
+    }
+
+    return 0;
 }
 
 static void downstream_worker_context_cleanup(struct flb_downstream_worker *worker)
@@ -108,6 +121,7 @@ static void *downstream_worker_thread(void *data)
     }
     worker->control_channel_created = FLB_TRUE;
 
+    flb_engine_evl_init();
     flb_engine_evl_set(worker->event_loop);
     flb_net_ctx_init(&dns_ctx);
     flb_net_dns_ctx_set(&dns_ctx);
@@ -207,7 +221,11 @@ int flb_downstream_worker_runtime_start(struct flb_downstream_worker_runtime **o
     *out_runtime = runtime;
 
     for (i = 0; i < runtime->worker_count; i++) {
-        downstream_worker_context_reset(&runtime->workers[i]);
+        ret = downstream_worker_context_reset(&runtime->workers[i]);
+        if (ret != 0) {
+            break;
+        }
+
         runtime->active_workers++;
         runtime->workers[i].runtime = runtime;
         runtime->workers[i].parent = runtime->parent;
@@ -249,13 +267,25 @@ int flb_downstream_worker_runtime_start(struct flb_downstream_worker_runtime **o
 void flb_downstream_worker_runtime_stop(struct flb_downstream_worker_runtime *runtime)
 {
     int i;
+    uint64_t signal;
 
     if (runtime == NULL) {
         return;
     }
 
+    signal = 1;
+
+    /* Wake every worker before joining so shutdown latency is not cumulative. */
     for (i = 0; i < runtime->active_workers; i++) {
         cfl_atomic_store(&runtime->workers[i].should_exit, FLB_TRUE);
+
+        if (runtime->workers[i].control_channel_created == FLB_TRUE) {
+            flb_pipe_w(runtime->workers[i].control_channel[1],
+                       &signal, sizeof(signal));
+        }
+    }
+
+    for (i = 0; i < runtime->active_workers; i++) {
         if (runtime->workers[i].thread_created == FLB_TRUE) {
             pthread_join(runtime->workers[i].thread, NULL);
         }
